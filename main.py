@@ -27,11 +27,12 @@ class State:
 
 set_website_title("FitTrack - Workout Progress Analyzer")
 set_site_information(
-    author="Gabe Bellafore",
-    description="FitTrack tracks workouts, personal records, and fitness goals.",
-    sources="Python and Drafter documentation.",
-    planning="See the FitTrack planning document in the repository.",
-    links=["https://github.com/GabeBellafore/Workout-tracker"])
+    "Gabe Bellafore",
+    "FitTrack tracks workouts, personal records, and fitness goals.",
+    "Python and Drafter documentation.",
+    "See the FitTrack planning document in the repository.",
+    ["https://github.com/GabeBellafore/Workout-tracker"]
+)
 
 def navigation() -> list:
     """Creates the navigation buttons."""
@@ -44,10 +45,10 @@ def navigation() -> list:
     ]
 
 def get_exercises(state: State) -> list:
-    """Returns all unique exercises."""
+    """Returns unique exercises without case differences."""
     exercises = []
     for workout in state.workouts:
-        if workout.exercise not in exercises:
+        if workout.exercise.casefold() not in [name.casefold() for name in exercises]:
             exercises.append(workout.exercise)
     return exercises
 
@@ -97,7 +98,7 @@ def filtered_workouts(state: State) -> list:
             results.append(workout)
         elif state.exercise_filter == "All Exercises":
             results.append(workout)
-        elif workout.exercise == state.exercise_filter:
+        elif workout.exercise.casefold() == state.exercise_filter.casefold():
             results.append(workout)
     return results
 
@@ -136,8 +137,10 @@ def log_workout(state: State) -> Page:
     return Page(state, [
         Header("Log a Workout"),
         "Enter your exercise information below.",
+        Header("Exercise Details"),
         "Exercise Name:",
         TextBox("exercise", "Bench Press"),
+        Header("Workout Details"),
         "Workout Date (YYYY-MM-DD):",
         TextBox("workout_date", date.today().isoformat()),
         "Number of Sets:",
@@ -163,6 +166,11 @@ def save_workout(state: State, exercise: str, workout_date: str, sets: int, reps
     elif date.fromisoformat(workout_date) > date.today():
         state.message = "Workout date cannot be in the future."
     else:
+        # Keep the original exercise spelling when it already exists.
+        for existing_exercise in get_exercises(state):
+            if existing_exercise.casefold() == exercise.casefold():
+                exercise = existing_exercise
+                break
         previous_record = get_personal_record(state, exercise)
         new_workout = Workout(workout_date, exercise, sets, reps, weight)
         state.workouts.append(new_workout)
@@ -198,7 +206,7 @@ def progress(state: State) -> Page:
         for exercise in exercises:
             exercise_workouts = []
             for workout in state.workouts:
-                if workout.exercise == exercise:
+                if workout.exercise.casefold() == exercise.casefold():
                     exercise_workouts.append(workout)
             # Sort workouts by date.
             exercise_workouts.sort(key=lambda workout: workout.date)
@@ -237,8 +245,13 @@ def history(state: State) -> Page:
     options = ["All Exercises"]
     options.extend(get_exercises(state))
     selected = state.exercise_filter
-    if selected not in options:
+    if selected.casefold() not in [option.casefold() for option in options]:
         selected = "All Exercises"
+    else:
+        for option in options:
+            if option.casefold() == selected.casefold():
+                selected = option
+                break
     content = [
         Header("Workout History"),
         "View and filter your recorded workouts.",
@@ -256,13 +269,13 @@ def history(state: State) -> Page:
         for index in range(len(state.workouts)):
             workout = state.workouts[index]
             if workout in workouts_to_show:
-                content.append(
-                    workout.date + " | " + workout.exercise + " | "
-                    + str(workout.sets) + " sets x "
-                    + str(workout.reps) + " reps | "
-                    + str(workout.weight) + " lbs"
-                )
-                content.append(Button("View Details", "workout_details", {"index": index}))
+                content.extend([
+                    Header(workout.date + " - " + workout.exercise),
+                    "Sets: " + str(workout.sets),
+                    "Reps: " + str(workout.reps),
+                    "Weight: " + str(workout.weight) + " lbs",
+                    Button("View Details", "workout_details", {"index": index})
+                ])
     content.extend([
         Button("Dashboard", "index"),
         Button("Log Workout", "log_workout")
@@ -316,7 +329,10 @@ def goals(state: State) -> Page:
         "Current Record: " + str(current_record) + " lbs"
     ]
     if current_record >= state.goal_weight:
-        content.append("Congratulations! You reached your goal!")
+        content.extend([
+            Header("STRENGTH GOAL ACHIEVED!"),
+            "You reached your target. You can set a new goal below!"
+        ])
     else:
         remaining = state.goal_weight - current_record
         content.append("Remaining Weight: " + str(round(remaining, 1)) + " lbs")
@@ -326,7 +342,10 @@ def goals(state: State) -> Page:
         "Completed Workouts: " + str(weekly_progress)
     ])
     if weekly_progress >= state.weekly_goal:
-        content.append("You completed your weekly workout goal!")
+        content.extend([
+            Header("WEEKLY GOAL COMPLETED!"),
+            "You completed your workout target for this week!"
+        ])
     else:
         content.append("Workouts Remaining: " + str(state.weekly_goal - weekly_progress))
     content.extend([
@@ -387,8 +406,12 @@ def run_unit_tests() -> None:
     assert test_state.selected_exercise == "Bench Press"
     assert calculate_total_volume(test_state) == 3000.0
     assert get_personal_record(test_state, "Bench Press") == 100.0
+    # Different capitalization should use the same exercise name.
+    save_workout(test_state, "bench press", today, 3, 10, 105.0)
+    assert test_state.workouts[1].exercise == "Bench Press"
+    assert get_exercises(test_state) == ["Bench Press"]
+    assert filtered_workouts(test_state) == test_state.workouts
     # Test multiple workouts on the same date.
-    save_workout(test_state, "Bench Press", today, 3, 10, 105.0)
     assert len(test_state.workouts) == 2
     assert get_personal_record(test_state, "Bench Press") == 105.0
     assert progress(test_state) is not None
@@ -418,4 +441,3 @@ start_server(State(
     weekly_goal=3,
     show_all=False
 ))
-
